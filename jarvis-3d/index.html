@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Jarvis 3D - Voice Controlled Scene</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- 3D canvas will be injected here by main.ts -->
+      <div id="hud">
+        <button id="mic-button" aria-pressed="false" title="Toggle Voice Control">🎤</button>
+        <div id="status">
+          <div><span class="label">Listening:</span> <span id="listening-indicator">off</span></div>
+          <div><span class="label">Selected:</span> <span id="selected-name">none</span></div>
+          <div><span class="label">Last command:</span> <span id="last-command">—</span></div>
+        </div>
+        <details id="help" open>
+          <summary>Commands</summary>
+          <ul>
+            <li>"start listening" / "stop listening"</li>
+            <li>"select cube" / "select sphere" / "select torus"</li>
+            <li>"move left/right/up/down/forward/backward [N]"</li>
+            <li>"rotate left/right/up/down [N] degrees"</li>
+            <li>"zoom in/out [N]"</li>
+            <li>"bigger" / "smaller"</li>
+            <li>"color red/green/blue/yellow/purple/orange/white/black"</li>
+            <li>"reset" / "spin" / "stop spin"</li>
+          </ul>
+        </details>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
