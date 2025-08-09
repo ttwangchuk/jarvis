@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Jarvis-like 3D Voice Control — Demo</title>
+  <style>
+    html,body{height:100%;margin:0;overflow:hidden;font-family:Inter,system-ui,Arial}
+    #app{width:100%;height:100%;position:relative;background:#111}
+    #ui {position: absolute;left:12px;top:12px;z-index:10;color:#fff;backdrop-filter: blur(6px);background:rgba(255,255,255,0.04);padding:12px;border-radius:8px}
+    button{margin:6px 4px;padding:8px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.08);background:transparent;color:#fff;cursor:pointer}
+    #log{max-width:320px;max-height:220px;overflow:auto;margin-top:8px;font-size:13px;color:#ddd}
+    .hint{opacity:.75;font-size:13px;margin-top:6px}
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="ui">
+      <div style="font-weight:600;font-size:15px">Jarvis-like 3D Voice Control — Demo</div>
+      <div class="hint">Say the wake word <strong>"Jarvis"</strong> then a command, or press the microphone button.</div>
+      <div style="margin-top:8px">
+        <button id="mic">🎤 Start Listening</button>
+        <button id="reset">↺ Reset Camera</button>
+        <button id="randomize">✨ Randomize Object</button>
+      </div>
+      <div id="log"></div>
+      <div class="hint">Examples: "Jarvis, zoom in", "Jarvis, rotate cube 45 degrees on y", "Jarvis, move cube to 1 0.5 -2"</div>
+    </div>
+    <canvas id="c"></canvas>
+  </div>
+
+  <!-- three.js from CDN -->
+  <script src="https://unpkg.com/three@0.158.0/build/three.min.js"></script>
+  <script src="https://unpkg.com/three@0.158.0/examples/js/controls/OrbitControls.js"></script>
+
+  <script>
+  // ------- Basic three.js scene setup -------
+  const canvas = document.getElementById('c');
+  const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0b0f);
+
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 100);
+  camera.position.set(2.5, 2.0, 3.5);
+
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+
+  // grid + light
+  const grid = new THREE.GridHelper(10, 20, 0x222244, 0x151526);
+  scene.add(grid);
+
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x222244, 0.9);
+  scene.add(hemi);
+  const dir = new THREE.DirectionalLight(0xffffff, 0.6);
+  dir.position.set(5,10,7);
+  scene.add(dir);
+
+  // a few objects (cube is the main target)
+  const objects = {};
+
+  const geometry = new THREE.BoxGeometry(1,1,1);
+  const material = new THREE.MeshStandardMaterial({color:0x4677ff, metalness:0.2, roughness:0.35});
+  const cube = new THREE.Mesh(geometry, material);
+  cube.name = 'cube';
+  cube.position.set(0,0.5,0);
+  scene.add(cube);
+  objects['cube'] = cube;
+
+  // extra object to demonstrate selection
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.45, 32,32), new THREE.MeshStandardMaterial({color:0xff7746}));
+  sphere.name = 'sphere';
+  sphere.position.set(2,0.45,0.5);
+  scene.add(sphere);
+  objects['sphere'] = sphere;
+
+  // animation loop
+  function resize(){
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+  window.addEventListener('resize', resize);
+
+  const clock = new THREE.Clock();
+  function animate(){
+    requestAnimationFrame(animate);
+    controls.update();
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  // ------- Simple action helpers -------
+  function log(msg){
+    const out = document.getElementById('log');
+    const el = document.createElement('div'); el.textContent = msg; out.prepend(el);
+  }
+
+  function focusObject(obj){
+    if(!obj) return;
+    const box = new THREE.Box3().setFromObject(obj);
+    const center = box.getCenter(new THREE.Vector3());
+    // move camera to frame the object (simple approach)
+    camera.position.set(center.x + 2, center.y + 1.5, center.z + 2);
+    controls.target.copy(center);
+  }
+
+  function zoom(delta){
+    // delta positive => zoom in (move camera closer along view vector)
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    camera.position.addScaledVector(dir, delta * -1); // move opposite of view to zoom in
+  }
+
+  function moveObject(obj, x,y,z){
+    if(!obj) return;
+    // animate smoothly using a simple linear interpolation over duration
+    const from = obj.position.clone();
+    const to = new THREE.Vector3(x,y,z);
+    const duration = 0.5; let t=0;
+    const id = setInterval(()=>{
+      t += 1/60 / duration;
+      if(t>=1){ obj.position.copy(to); clearInterval(id); }
+      else obj.position.lerpVectors(from,to,t);
+    }, 1000/60);
+  }
+
+  function rotateObject(obj, axis, degrees){
+    if(!obj) return;
+    const radians = THREE.MathUtils.degToRad(degrees);
+    const duration = 0.6; let t=0;
+    const start = obj.rotation.clone();
+    const end = start.clone();
+    if(axis==='x') end.x += radians;
+    if(axis==='y') end.y += radians;
+    if(axis==='z') end.z += radians;
+    const id = setInterval(()=>{
+      t += 1/60 / duration;
+      if(t>=1){ obj.rotation.copy(end); clearInterval(id);} else{
+        obj.rotation.x = THREE.MathUtils.lerp(start.x, end.x, t);
+        obj.rotation.y = THREE.MathUtils.lerp(start.y, end.y, t);
+        obj.rotation.z = THREE.MathUtils.lerp(start.z, end.z, t);
+      }
+    }, 1000/60);
+  }
+
+  // ------- Voice recognition and parsing -------
+  const micBtn = document.getElementById('mic');
+  const resetBtn = document.getElementById('reset');
+  const randomizeBtn = document.getElementById('randomize');
+
+  resetBtn.onclick = ()=>{ controls.reset(); camera.position.set(2.5,2,3.5); controls.update(); log('Camera reset'); };
+  randomizeBtn.onclick = ()=>{ cube.position.set((Math.random()-0.5)*3,0.5,(Math.random()-0.5)*3); cube.material.color.setHex(Math.random()*0xffffff); log('Randomized cube'); };
+
+  // Web Speech API (SpeechRecognition)
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition, listening=false;
+  if(SpeechRecognition){
+    recognition = new SpeechRecognition();
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = (ev)=>{
+      const text = ev.results[0][0].transcript.trim();
+      log('Heard: ' + text);
+      handleSpoken(text.toLowerCase());
+    };
+    recognition.onerror = (ev)=>{ console.error(ev); log('Recognition error: '+ev.error); stopListening(); };
+    recognition.onend = ()=>{ if(listening) recognition.start(); };
+  } else {
+    micBtn.disabled = true; micBtn.textContent = 'No Speech API'; log('SpeechRecognition not supported in this browser.');
+  }
+
+  function startListening(){ if(!recognition) return; recognition.start(); listening=true; micBtn.textContent='🎤 Listening...'; micBtn.style.opacity=1; }
+  function stopListening(){ if(!recognition) return; recognition.stop(); listening=false; micBtn.textContent='🎤 Start Listening'; }
+
+  micBtn.onclick = ()=>{ if(listening) stopListening(); else startListening(); };
+
+  // Basic intent parsing — rules + regex (replace with ML/NLU for scale)
+  function handleSpoken(raw){
+    // optional wake word
+    let text = raw;
+    if(text.startsWith('jarvis')) text = text.replace(/^jarvis[,\s]*/,'');
+    else if(text.includes('jarvis')) text = text.replace(/.*jarvis[,\s]*/,'');
+    else { // require wake word by default in this demo
+      log('Wake word not detected — say "Jarvis" before the command.');
+      return;
+    }
+
+    // common commands
+    // zoom in/out
+    if(/zoom (in|out)/.test(text)){
+      const dir = text.includes('in') ? 0.6 : -0.6; zoom(dir); log('Zoom '+(dir>0? 'in':'out'));
+      return;
+    }
+
+    // focus/select object
+    const selectMatch = text.match(/(focus|select|look at) (the )?(?<name>cube|sphere|object)\b/);
+    if(selectMatch && selectMatch.groups){
+      const name = selectMatch.groups.name;
+      const obj = objects[name]; if(obj){ focusObject(obj); log('Focusing '+name); }
+      return;
+    }
+
+    // move object to coords: "move cube to 1 0.5 -2" or "move cube by 1 0 0"
+    const moveMatch = text.match(/move (?<name>cube|sphere|object) (to|by) (?<nums>[-0-9.\s]+)(?: on (?<axis>[xyz]))?/);
+    if(moveMatch && moveMatch.groups){
+      const name = moveMatch.groups.name; const mode = moveMatch[0].includes(' to ')? 'to':'by'; const nums = moveMatch.groups.nums.trim().split(/\s+/).map(Number);
+      const obj = objects[name];
+      if(obj){
+        if(mode==='to'){
+          const [x=0,y=obj.position.y,z=0] = nums; moveObject(obj, x,y,z); log(`Moving ${name} to ${x},${y},${z}`);
+        } else {
+          const [dx=0,dy=0,dz=0] = nums; moveObject(obj, obj.position.x+dx, obj.position.y+dy, obj.position.z+dz); log(`Moving ${name} by ${dx},${dy},${dz}`);
+        }
+      }
+      return;
+    }
+
+    // rotate: "rotate cube 45 degrees on y" or "rotate cube right 30 degrees"
+    const rotMatch = text.match(/rotate (?<name>cube|sphere|object) (?<deg>[-0-9]+) (degrees)?(?: on (?<axis>[xyz]))?/);
+    if(rotMatch && rotMatch.groups){
+      const name = rotMatch.groups.name; const deg = Number(rotMatch.groups.deg); const axis = rotMatch.groups.axis || 'y'; const obj = objects[name];
+      if(obj){ rotateObject(obj, axis, deg); log(`Rotating ${name} ${deg}° on ${axis}`); }
+      return;
+    }
+
+    // simple synonyms: "turn right/left" => rotate y
+    const turnMatch = text.match(/(turn|rotate) (?<name>cube|sphere|object) (?<dir>left|right) ?(?<deg2>[-0-9]+)?/);
+    if(turnMatch && turnMatch.groups){
+      const name = turnMatch.groups.name; const dir = turnMatch.groups.dir; const deg = Number(turnMatch.groups.deg2) || 30; const axis = 'y'; const obj = objects[name];
+      if(obj){ rotateObject(obj, axis, dir==='right'? -deg:deg); log(`Turning ${name} ${dir} ${deg}°`); }
+      return;
+    }
+
+    // miscellaneous
+    if(/random/i.test(text)) { cube.position.set((Math.random()-0.5)*3,0.5,(Math.random()-0.5)*3); log('Randomized cube position'); return; }
+
+    if(/reset|center|home/.test(text)){ controls.reset(); camera.position.set(2.5,2,3.5); log('Reset camera & controls'); return; }
+
+    log('Could not parse command — try a simpler command.');
+  }
+
+  // quick demo: start recognition automatically if allowed
+  // recognition.start(); // commented out to require user gesture in most browsers
+
+  </script>
+</body>
+</html>
